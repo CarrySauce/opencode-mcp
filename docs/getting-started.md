@@ -20,7 +20,7 @@ Alternatively, share your TUI's server by starting it with `opencode --port 4096
 
 ## 2. Start opencode-mcp
 
-`MCP_AUTH_TOKEN` is required. The server binds `127.0.0.1:3000` unless `MCP_HOST` and `MCP_PORT` say otherwise, and the MCP endpoint is `http://127.0.0.1:3000/mcp`.
+`MCP_AUTH_TOKEN` is required. The server binds `127.0.0.1:3000` unless `MCP_HOST` and `MCP_PORT` say otherwise, and the MCP endpoint is `http://127.0.0.1:3000/mcp`. A loopback bind accepts a local `Host` and `Origin`. When a proxy such as Cloudflare presents a public name, set `MCP_ALLOWED_ORIGINS` to that origin or to `*`.
 
 ```bash
 export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"

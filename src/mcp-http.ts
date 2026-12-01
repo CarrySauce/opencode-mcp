@@ -51,6 +51,75 @@ export function loopbackGuardsFor(host: string): boolean {
   return name === "127.0.0.1" || name === "localhost" || name === "::1";
 }
 
+/**
+ * Host and Origin policy for a loopback bind. `any` accepts every value.
+ * `list` always includes the localhost names plus the configured hostnames.
+ */
+export type AllowedOrigins =
+  | { mode: "localhost" }
+  | { mode: "any" }
+  | { mode: "list"; hosts: string[]; origins: string[] };
+
+/**
+ * `MCP_ALLOWED_ORIGINS` is unset for localhost only, `*` for every origin and
+ * host, or a comma-separated list of origins (`https://mcp.example.com`) and
+ * hostnames. Listed names are accepted as both `Origin` and `Host`.
+ */
+export function readAllowedOrigins(env: NodeJS.ProcessEnv = process.env): AllowedOrigins {
+  const raw = env.MCP_ALLOWED_ORIGINS?.trim() ?? "";
+  if (!raw) return { mode: "localhost" };
+  if (raw === "*") return { mode: "any" };
+  const hosts = new Set(localhostAllowedHostnames());
+  const origins = new Set(localhostAllowedOrigins());
+  let configured = 0;
+  for (const part of raw.split(",")) {
+    const item = part.trim();
+    if (!item) continue;
+    if (item === "*") throw new Error("Set MCP_ALLOWED_ORIGINS=* on its own to allow every origin");
+    const schemeWildcard = /^([a-z][a-z0-9+.-]*):\/\/\*$/i.exec(item);
+    if (schemeWildcard) {
+      const scheme = schemeWildcard[1].toLowerCase();
+      if (scheme === "http" || scheme === "https") throw new Error("Set MCP_ALLOWED_ORIGINS=* to allow every website origin");
+      origins.add(`${scheme}://*`);
+      configured++;
+      continue;
+    }
+    const hostname = hostnameFromAllowlistEntry(item);
+    hosts.add(hostname);
+    origins.add(hostname);
+    configured++;
+  }
+  if (configured === 0) throw new Error("MCP_ALLOWED_ORIGINS has no origins");
+  return { mode: "list", hosts: [...hosts], origins: [...origins] };
+}
+
+function hostnameFromAllowlistEntry(item: string): string {
+  if (item.includes("://")) {
+    let url: URL;
+    try { url = new URL(item); }
+    catch { throw new Error(`MCP_ALLOWED_ORIGINS entry is not an origin or hostname: ${item}`); }
+    if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
+      throw new Error(`MCP_ALLOWED_ORIGINS entry must be an origin or hostname: ${item}`);
+    }
+    if (!url.hostname) throw new Error(`MCP_ALLOWED_ORIGINS entry is not an origin or hostname: ${item}`);
+    return bracketHostname(url.hostname);
+  }
+  const ipv6 = /^\[([^\]]+)\](?::\d+)?$/.exec(item);
+  if (ipv6) {
+    if (!ipv6[1].includes(":")) throw new Error(`MCP_ALLOWED_ORIGINS entry is not an origin or hostname: ${item}`);
+    return bracketHostname(ipv6[1]);
+  }
+  const named = /^([^:/\s]+)(?::\d+)?$/.exec(item);
+  if (!named) throw new Error(`MCP_ALLOWED_ORIGINS entry is not an origin or hostname: ${item}`);
+  return bracketHostname(named[1]);
+}
+
+function bracketHostname(hostname: string): string {
+  const bare = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!bare || bare === "*") throw new Error(`MCP_ALLOWED_ORIGINS entry is not an origin or hostname: ${hostname}`);
+  return bare.includes(":") ? `[${bare}]` : bare;
+}
+
 /** True when `Authorization` is `Bearer <expected>`. The comparison does not leak the secret through early return on length alone. */
 export function bearerTokenMatches(header: string | null, expected: string): boolean {
   if (!expected) return false;
@@ -71,6 +140,8 @@ export interface McpHttpOptions {
   factory: McpServerFactory;
   /** Reject unexpected Host and Origin values. Enable on loopback binds. */
   loopbackGuards?: boolean;
+  /** Which Host and Origin values a loopback bind accepts. Defaults to localhost. */
+  allowedOrigins?: AllowedOrigins;
   onerror?: (error: Error) => void;
 }
 
@@ -79,25 +150,31 @@ export function createMcpHttpHandler(options: McpHttpOptions): { fetch(request: 
     legacy: "stateless",
     onerror: options.onerror,
   });
-  const allowedHosts = localhostAllowedHostnames();
-  const allowedOrigins = localhostAllowedOrigins();
+  const guards = hostOriginGuards(options);
   return {
     close: () => handler.close(),
-    fetch: (request) => handleRequest(request, handler.fetch, options, allowedHosts, allowedOrigins),
+    fetch: (request) => handleRequest(request, handler.fetch, options, guards),
   };
+}
+
+function hostOriginGuards(options: McpHttpOptions): { hosts: string[]; origins: string[] } | undefined {
+  if (!options.loopbackGuards) return undefined;
+  const policy = options.allowedOrigins ?? { mode: "localhost" as const };
+  if (policy.mode === "any") return undefined;
+  if (policy.mode === "localhost") return { hosts: localhostAllowedHostnames(), origins: localhostAllowedOrigins() };
+  return { hosts: policy.hosts, origins: policy.origins };
 }
 
 async function handleRequest(
   request: Request,
   fetch: (request: Request) => Promise<Response>,
   options: McpHttpOptions,
-  allowedHosts: string[],
-  allowedOrigins: string[],
+  guards: { hosts: string[]; origins: string[] } | undefined,
 ): Promise<Response> {
   try {
     if (!bearerTokenMatches(request.headers.get("authorization"), options.authToken)) return unauthorized();
-    if (options.loopbackGuards) {
-      const rejected = hostHeaderValidationResponse(request, allowedHosts) ?? originValidationResponse(request, allowedOrigins);
+    if (guards) {
+      const rejected = hostHeaderValidationResponse(request, guards.hosts) ?? originValidationResponse(request, guards.origins);
       if (rejected) return rejected;
     }
     const pathname = new URL(request.url).pathname;

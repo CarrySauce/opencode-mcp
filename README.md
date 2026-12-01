@@ -91,6 +91,7 @@ All settings are optional; an OpenCode server must already be running by default
 | `MCP_AUTH_TOKEN` | Required bearer token. Clients send `Authorization: Bearer <token>` on every request |
 | `MCP_HOST` | Bind address; defaults to `127.0.0.1` |
 | `MCP_PORT` | Bind port; defaults to `3000`. The MCP endpoint is `http://<host>:<port>/mcp` |
+| `MCP_ALLOWED_ORIGINS` | On a loopback bind, extra `Host` and `Origin` names, or `*` for every value. Defaults to localhost |
 | `OPENCODE_BASE_URL` | OpenCode server endpoint; defaults to `http://127.0.0.1:4096` |
 | `OPENCODE_SERVER_USERNAME`, `OPENCODE_SERVER_PASSWORD` | Optional server HTTP authentication |
 | `OPENCODE_SERVER_TOKEN` | Optional bearer token, e.g. an OpenChamber client token |

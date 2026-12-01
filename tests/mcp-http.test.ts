@@ -3,17 +3,17 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { OpenCodeClient } from "../src/client.js";
 import { JobService } from "../src/jobs.js";
 import {
-  MCP_ENDPOINT_PATH, bearerTokenMatches, createMcpHttpHandler, loopbackGuardsFor, readListenAddress,
-  requiredAuthToken, startMcpHttpServer, DEFAULT_MCP_HOST, DEFAULT_MCP_PORT,
+  MCP_ENDPOINT_PATH, bearerTokenMatches, createMcpHttpHandler, loopbackGuardsFor, readAllowedOrigins,
+  readListenAddress, requiredAuthToken, startMcpHttpServer, DEFAULT_MCP_HOST, DEFAULT_MCP_PORT,
 } from "../src/mcp-http.js";
 
 const TOKEN = "fixture-mcp-token";
 const jobs = new JobService(new OpenCodeClient({ baseUrl: "http://127.0.0.1:9" }), { storeRoot: null });
 const servers: Array<{ close(): Promise<void> }> = [];
 
-function handler(loopbackGuards = true) {
+function handler(loopbackGuards = true, allowedOrigins = readAllowedOrigins({})) {
   return createMcpHttpHandler({
-    authToken: TOKEN, jobs, loopbackGuards,
+    authToken: TOKEN, jobs, loopbackGuards, allowedOrigins,
     factory: () => new McpServer({ name: "opencode-mcp", version: "3.1.0" }),
   });
 }
@@ -71,6 +71,19 @@ describe("shared bearer token", () => {
     expect(loopbackGuardsFor("localhost")).toBe(true);
     expect(loopbackGuardsFor("[::1]")).toBe(true);
     expect(loopbackGuardsFor("0.0.0.0")).toBe(false);
+  });
+
+  it("reads MCP_ALLOWED_ORIGINS as localhost, every origin, or a hostname list", () => {
+    expect(readAllowedOrigins({})).toEqual({ mode: "localhost" });
+    expect(readAllowedOrigins({ MCP_ALLOWED_ORIGINS: "  *  " })).toEqual({ mode: "any" });
+    expect(readAllowedOrigins({ MCP_ALLOWED_ORIGINS: "https://MCP.Example.com:8443, tunnel.example" })).toEqual({
+      mode: "list",
+      hosts: ["localhost", "127.0.0.1", "[::1]", "mcp.example.com", "tunnel.example"],
+      origins: ["localhost", "127.0.0.1", "[::1]", "mcp.example.com", "tunnel.example"],
+    });
+    expect(() => readAllowedOrigins({ MCP_ALLOWED_ORIGINS: "https://mcp.example.com/path" })).toThrow("MCP_ALLOWED_ORIGINS");
+    expect(() => readAllowedOrigins({ MCP_ALLOWED_ORIGINS: "http://*" })).toThrow("MCP_ALLOWED_ORIGINS=*");
+    expect(() => readAllowedOrigins({ MCP_ALLOWED_ORIGINS: "," })).toThrow("MCP_ALLOWED_ORIGINS");
   });
 });
 
@@ -133,6 +146,47 @@ describe("streamable HTTP authentication", () => {
   it("allows a non-browser client that omits Origin", async () => {
     const response = await handler().fetch(request(MCP_ENDPOINT_PATH, { authorization: `Bearer ${TOKEN}` }, initialize));
     expect(response.status).toBe(200);
+  });
+
+  it("accepts a configured public origin and host on a loopback bind", async () => {
+    const app = handler(true, readAllowedOrigins({ MCP_ALLOWED_ORIGINS: "https://mcp.example.com" }));
+    const proxied = await app.fetch(new Request("http://127.0.0.1:3000/mcp", {
+      method: "POST",
+      headers: {
+        host: "mcp.example.com", origin: "https://mcp.example.com", authorization: `Bearer ${TOKEN}`,
+        "content-type": "application/json", accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(initialize),
+    }));
+    expect(proxied.status).toBe(200);
+    const other = await app.fetch(new Request("http://127.0.0.1:3000/mcp", {
+      method: "POST",
+      headers: {
+        host: "127.0.0.1:3000", origin: "https://evil.example", authorization: `Bearer ${TOKEN}`,
+        "content-type": "application/json", accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(initialize),
+    }));
+    expect(other.status).toBe(403);
+  });
+
+  it("accepts every origin when MCP_ALLOWED_ORIGINS is * and still requires the token", async () => {
+    const app = handler(true, readAllowedOrigins({ MCP_ALLOWED_ORIGINS: "*" }));
+    const anonymous = await app.fetch(new Request("http://mcp.example.com/mcp", {
+      method: "POST",
+      headers: { host: "mcp.example.com", origin: "https://mcp.example.com", "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify(initialize),
+    }));
+    expect(anonymous.status).toBe(401);
+    const opened = await app.fetch(new Request("http://mcp.example.com/mcp", {
+      method: "POST",
+      headers: {
+        host: "mcp.example.com", origin: "https://mcp.example.com", authorization: `Bearer ${TOKEN}`,
+        "content-type": "application/json", accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify(initialize),
+    }));
+    expect(opened.status).toBe(200);
   });
 });
 

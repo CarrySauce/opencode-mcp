@@ -147,6 +147,7 @@ describe("smoke options", () => {
       MCP_AUTH_TOKEN: "mcp-token",
       MCP_HOST: "127.0.0.1",
       MCP_PORT: "3000",
+      MCP_ALLOWED_ORIGINS: "https://mcp.example.com",
       UNRELATED_SECRET: "not-forwarded",
     });
     expect(env).toEqual({
@@ -159,6 +160,7 @@ describe("smoke options", () => {
       MCP_AUTH_TOKEN: "mcp-token",
       MCP_HOST: "127.0.0.1",
       MCP_PORT: "3000",
+      MCP_ALLOWED_ORIGINS: "https://mcp.example.com",
     });
   });
 

@@ -9,6 +9,7 @@ An OpenCode server must already be running unless automatic startup is explicitl
 | `MCP_AUTH_TOKEN` | unset, required | Shared bearer token. Every HTTP request must send `Authorization: Bearer <token>` |
 | `MCP_HOST` | `127.0.0.1` | Address the streamable HTTP server binds |
 | `MCP_PORT` | `3000` | Port the streamable HTTP server binds. The endpoint is `http://<MCP_HOST>:<MCP_PORT>/mcp` |
+| `MCP_ALLOWED_ORIGINS` | localhost names | On a loopback bind, `Host` and `Origin` values that are accepted. `*` allows every value. A comma-separated list of origins or hostnames is accepted in addition to localhost |
 | `OPENCODE_BASE_URL` | `http://127.0.0.1:4096` | OpenCode HTTP endpoint |
 | `OPENCODE_SERVER_USERNAME` | `opencode` | Username when HTTP authentication is enabled |
 | `OPENCODE_SERVER_PASSWORD` | unset | HTTP password; set matching credentials on OpenCode and MCP |
@@ -67,7 +68,15 @@ npx -y opencode-mcp
 | MCP endpoint | `http://127.0.0.1:3000/mcp` |
 | Client authentication | `Authorization: Bearer <MCP_AUTH_TOKEN>` on every request |
 
-The default bind is loopback, and loopback requests are also checked for a local `Host` and `Origin`. A client that is not a browser, including a Grok bot, omits `Origin` and is accepted when the bearer token matches. Set `MCP_HOST` to an address the client can reach when the bot is on another machine, and keep the token on a trusted network or behind HTTPS. The token is not read from the URL.
+The default bind is loopback. A loopback bind accepts `Host` and `Origin` of `localhost`, `127.0.0.1`, and `[::1]`. A client that is not a browser, including a Grok bot, omits `Origin` and is accepted when the bearer token matches. A proxy in front of that loopback listener, such as Cloudflare, presents the public name instead. Set `MCP_ALLOWED_ORIGINS` to that origin, or to `*` to accept every `Host` and `Origin`:
+
+```bash
+export MCP_ALLOWED_ORIGINS="https://mcp.example.com"
+# or, to accept every origin and host:
+export MCP_ALLOWED_ORIGINS="*"
+```
+
+Listed names are accepted with any port, and the same hostname is accepted as `Host`. `*` still requires `Authorization: Bearer <MCP_AUTH_TOKEN>` on every request. Set `MCP_HOST` to an address the client can reach when the bot is on another machine, and keep the token on a trusted network or behind HTTPS. The token is read from the `Authorization` header.
 
 A source build uses the same variables: `npm ci`, `npm run build`, then `node` with the absolute path to `dist/index.js`.
 

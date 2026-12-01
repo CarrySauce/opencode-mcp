@@ -5,11 +5,12 @@ import { JobService } from "./jobs.js";
 import { createServer } from "./app.js";
 import { ensureServer, registerShutdownHandlers } from "./server-manager.js";
 import { setModelDefaults } from "./helpers.js";
-import { readListenAddress, requiredAuthToken, startMcpHttpServer } from "./mcp-http.js";
+import { readAllowedOrigins, readListenAddress, requiredAuthToken, startMcpHttpServer } from "./mcp-http.js";
 
 async function main() {
   const authToken = requiredAuthToken();
   const listen = readListenAddress();
+  const allowedOrigins = readAllowedOrigins();
   const baseUrl = process.env.OPENCODE_BASE_URL ?? "http://127.0.0.1:4096";
   const username = process.env.OPENCODE_SERVER_USERNAME;
   const password = process.env.OPENCODE_SERVER_PASSWORD;
@@ -30,7 +31,7 @@ async function main() {
   try { await ensureServer({ baseUrl, autoServe, username, password, authorization: await client.getAuthorization() }); }
   catch (error) { console.error(`Warning: ${error instanceof Error ? error.message : String(error)}`); }
   const http = await startMcpHttpServer({
-    host: listen.host, port: listen.port, authToken, jobs,
+    host: listen.host, port: listen.port, authToken, allowedOrigins, jobs,
     factory: () => createServer(client, jobs, profile),
     onerror: error => console.error("MCP transport error:", error.message),
   });

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking changes
 
-- Serve MCP over streamable HTTP at `http://127.0.0.1:3000/mcp`. Set `MCP_HOST` and `MCP_PORT` to change the bind address. Clients, including a Grok bot, send `Authorization: Bearer <MCP_AUTH_TOKEN>` on every request. `MCP_AUTH_TOKEN` is required; the process exits if it is unset. OpenCode tools, resources, prompts, and session behavior are unchanged.
+- Serve MCP over streamable HTTP at `http://127.0.0.1:3000/mcp`. Set `MCP_HOST` and `MCP_PORT` to change the bind address. Clients, including a Grok bot, send `Authorization: Bearer <MCP_AUTH_TOKEN>` on every request. `MCP_AUTH_TOKEN` is required; the process exits if it is unset. A loopback bind accepts localhost `Host` and `Origin` values. Set `MCP_ALLOWED_ORIGINS` to a public origin, or to `*`, when a proxy such as Cloudflare presents another name. OpenCode tools, resources, prompts, and session behavior are unchanged.
 
 ## [3.1.0] - 2026-10-29
 

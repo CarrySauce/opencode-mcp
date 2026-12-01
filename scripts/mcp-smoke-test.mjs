@@ -56,6 +56,7 @@ export function smokeEnvironment(options, env = process.env) {
     "MCP_AUTH_TOKEN",
     "MCP_HOST",
     "MCP_PORT",
+    "MCP_ALLOWED_ORIGINS",
   ]) {
     if (env[key] !== undefined) childEnv[key] = env[key];
   }
