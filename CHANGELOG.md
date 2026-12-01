@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Serve MCP over streamable HTTP at `http://127.0.0.1:3000/mcp`. Set `MCP_HOST` and `MCP_PORT` to change the bind address. Clients, including a Grok bot, send `Authorization: Bearer <MCP_AUTH_TOKEN>` on every request. `MCP_AUTH_TOKEN` is required; the process exits if it is unset. A loopback bind accepts localhost `Host` and `Origin` values. Set `MCP_ALLOWED_ORIGINS` to a public origin, or to `*`, when a proxy such as Cloudflare presents another name. OpenCode tools, resources, prompts, and session behavior are unchanged.
+- Run this repository with `npx -y "github:CarrySauce/opencode-mcp#cursor/streamable-http-auth-c867"` (Node.js 22 or newer), or from a checkout with `npm ci`, `npm run build`, and `npm start`. The Dockerfile builds the same server and listens on `0.0.0.0:3000`.
+
 ## [3.1.0] - 2026-10-29
 
 This release supports OpenCode 1.x only and was tested with OpenCode 1.19.3. OpenCode 2.x servers are not supported in 3.x; support is planned for 4.0.

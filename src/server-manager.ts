@@ -76,15 +76,12 @@ export function registerShutdownHandlers(): void {
     process.exit(0);
   };
 
+  // Streamable HTTP keeps serving after any one client disconnects. Stop only
+  // on process signals; closing stdin is not a client disconnect.
   process.on("exit", cleanup);
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
   process.on("SIGHUP", shutdown);
-
-  if (process.stdin) {
-    process.stdin.on("end", shutdown);
-    process.stdin.on("close", shutdown);
-  }
 }
 
 function parseBaseUrl(baseUrl: string): { hostname: string; port: number } {

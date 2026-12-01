@@ -33,6 +33,17 @@ async function setup() {
 }
 
 describe("modern Tasks wire results", () => {
+  it("accepts a capable run without forwarding it", async () => {
+    const { transport, jobs, forwarded, sent } = await setup();
+    const handled = await transport.accept({ jsonrpc: "2.0", id: 7, method: "tools/call", params: {
+      name: "opencode_run", arguments: { prompt: "Task", providerID: "test", modelID: "model" }, _meta: meta(),
+    } } as any);
+    expect(handled).toBe(true);
+    expect(forwarded).not.toHaveBeenCalled();
+    expect(jobs.start).toHaveBeenCalledOnce();
+    expect(sent.find(message => message.id === 7).result).toMatchObject({ resultType: "task", taskId: "job_test" });
+  });
+
   it("returns a flat task handle for capable run calls and routes no core traffic", async () => {
     const { request, jobs, forwarded } = await setup();
     const result = await request(1, "tools/call", { name: "opencode_run", arguments: { prompt: "Task", providerID: "test", modelID: "model" }, _meta: meta() });

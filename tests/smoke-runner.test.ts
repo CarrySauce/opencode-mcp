@@ -144,6 +144,10 @@ describe("smoke options", () => {
       OPENCODE_OPENCHAMBER_PASSWORD: "fixture-ui-password",
       OPENCODE_OPENCHAMBER_URL: "http://localhost:4096",
       OPENCODE_OPENCHAMBER_CLIENT_ID: "fixture-client-id",
+      MCP_AUTH_TOKEN: "mcp-token",
+      MCP_HOST: "127.0.0.1",
+      MCP_PORT: "3000",
+      MCP_ALLOWED_ORIGINS: "https://mcp.example.com",
       UNRELATED_SECRET: "not-forwarded",
     });
     expect(env).toEqual({
@@ -153,6 +157,10 @@ describe("smoke options", () => {
       OPENCODE_OPENCHAMBER_PASSWORD: "fixture-ui-password",
       OPENCODE_OPENCHAMBER_URL: "http://localhost:4096",
       OPENCODE_OPENCHAMBER_CLIENT_ID: "fixture-client-id",
+      MCP_AUTH_TOKEN: "mcp-token",
+      MCP_HOST: "127.0.0.1",
+      MCP_PORT: "3000",
+      MCP_ALLOWED_ORIGINS: "https://mcp.example.com",
     });
   });
 

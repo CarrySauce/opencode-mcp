@@ -293,7 +293,7 @@ describe("stopServer", () => {
 // ─── registerShutdownHandlers ─────────────────────────────────────────────
 
 describe("registerShutdownHandlers", () => {
-  it("registers listeners for SIGINT, SIGTERM, SIGHUP and STDIN events", () => {
+  it("registers listeners for SIGINT, SIGTERM, and SIGHUP", () => {
     resetShutdownRegisteredForTests();
     const processOnSpy = vi.spyOn(process, "on");
     const stdinOnSpy = vi.spyOn(process.stdin, "on");
@@ -304,20 +304,18 @@ describe("registerShutdownHandlers", () => {
     expect(processOnSpy).toHaveBeenCalledWith("SIGINT", expect.any(Function));
     expect(processOnSpy).toHaveBeenCalledWith("SIGTERM", expect.any(Function));
     expect(processOnSpy).toHaveBeenCalledWith("SIGHUP", expect.any(Function));
-    expect(stdinOnSpy).toHaveBeenCalledWith("end", expect.any(Function));
-    expect(stdinOnSpy).toHaveBeenCalledWith("close", expect.any(Function));
+    expect(stdinOnSpy).not.toHaveBeenCalled();
   });
 });
 
 describe("shutdown behavior", () => {
-  it.each(["SIGINT", "SIGTERM", "SIGHUP", "end", "close"])("%s closes the owned server and exits", async (event) => {
+  it.each(["SIGINT", "SIGTERM", "SIGHUP"])("%s closes the owned server and exits", async (event) => {
     const close = vi.fn();
     createOpencodeServerMock.mockResolvedValueOnce({ url: "http://127.0.0.1:4096", close });
     mockFetchHealthy();
     await startServer("http://127.0.0.1:4096");
     const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
-    const source = event === "end" || event === "close" ? process.stdin : process;
-    const handler = vi.mocked(source.on).mock.calls.find(([name]) => name === event)![1] as () => void;
+    const handler = vi.mocked(process.on).mock.calls.find(([name]) => name === event)![1] as () => void;
     handler();
     stopServer();
     expect(close).toHaveBeenCalledOnce();
