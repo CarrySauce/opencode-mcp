@@ -20,14 +20,46 @@ Alternatively, share your TUI's server by starting it with `opencode --port 4096
 
 ## 2. Start opencode-mcp
 
-`MCP_AUTH_TOKEN` is required. The server binds `127.0.0.1:3000` unless `MCP_HOST` and `MCP_PORT` say otherwise, and the MCP endpoint is `http://127.0.0.1:3000/mcp`. A loopback bind accepts a local `Host` and `Origin`. When a proxy such as Cloudflare presents a public name, set `MCP_ALLOWED_ORIGINS` to that origin or to `*`.
+`MCP_AUTH_TOKEN` is required. The server binds `127.0.0.1:3000` unless `MCP_HOST` and `MCP_PORT` say otherwise, and the MCP endpoint is `http://127.0.0.1:3000/mcp`. A loopback bind accepts a local `Host` and `Origin`. When a proxy such as Cloudflare presents a public name, set `MCP_ALLOWED_ORIGINS` to that origin or to `*`. The process keeps running until it receives SIGINT or SIGTERM.
+
+### From this repository and branch
+
+Node.js 22 or newer installs the branch, builds it, and starts the server:
 
 ```bash
 export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
-npx -y opencode-mcp
+export OPENCODE_BASE_URL="http://127.0.0.1:4096"
+npx -y "github:CarrySauce/opencode-mcp#cursor/streamable-http-auth-c867"
 ```
 
-For this source checkout, run `npm ci` and `npm run build`, then start `node` with the absolute path to `dist/index.js`. The process keeps running until it receives SIGINT or SIGTERM. Restart it after rebuilding.
+After the branch is merged, replace the ref with `#main`.
+
+### From a checkout
+
+```bash
+npm ci
+npm run build
+export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
+export OPENCODE_BASE_URL="http://127.0.0.1:4096"
+npm start
+```
+
+Bun in the same checkout uses `bun install`, `bun run build`, then `bun dist/index.js` with those environment variables. Restart the process after rebuilding.
+
+### Container
+
+The image builds this repository with Node 22 and listens on `0.0.0.0:3000` so a published port reaches it. `MCP_AUTH_TOKEN` is still required. Point `OPENCODE_BASE_URL` at OpenCode; inside the container, `127.0.0.1` is the container itself.
+
+```bash
+docker build -t opencode-mcp .
+docker run --rm -p 3000:3000 \
+  -e MCP_AUTH_TOKEN \
+  -e OPENCODE_BASE_URL="http://host.docker.internal:4096" \
+  -e MCP_ALLOWED_ORIGINS="*" \
+  opencode-mcp
+```
+
+On Linux, add `--add-host=host.docker.internal:host-gateway` when OpenCode is on the host. Set `MCP_HOST=127.0.0.1` when the proxy shares the container network namespace and should connect over loopback.
 
 ## 3. Connect a client
 

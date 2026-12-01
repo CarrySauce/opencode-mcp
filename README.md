@@ -20,12 +20,15 @@ opencode serve --hostname 127.0.0.1 --port 4096
 
 If you use the TUI, start it with `opencode --port 4096` and share that server. Set `OPENCODE_BASE_URL` for another endpoint.
 
-Start opencode-mcp as a streamable HTTP server. `MCP_AUTH_TOKEN` is required. The server listens on `127.0.0.1:3000` and serves MCP at `/mcp`.
+Start opencode-mcp as a streamable HTTP server. `MCP_AUTH_TOKEN` is required. The server listens on `127.0.0.1:3000` and serves MCP at `/mcp`. This command installs this repository and branch, then builds it:
 
 ```bash
 export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
-npx -y opencode-mcp
+export OPENCODE_BASE_URL="http://127.0.0.1:4096"
+npx -y "github:CarrySauce/opencode-mcp#cursor/streamable-http-auth-c867"
 ```
+
+After this branch is merged, use `#main`. A checkout of the repository builds with `npm ci`, `npm run build`, and `npm start`. Bun uses the same three steps (`bun install`, `bun run build`, `bun dist/index.js`). The [getting started guide](docs/getting-started.md) also has the container build.
 
 Point a client at `http://127.0.0.1:3000/mcp` and send `Authorization: Bearer <MCP_AUTH_TOKEN>` on every request:
 
@@ -44,7 +47,7 @@ Point a client at `http://127.0.0.1:3000/mcp` and send `Authorization: Bearer <M
 
 A Grok bot uses the same URL and bearer header. Restart the client and call `opencode_setup`. Choose a provider from its configured providers, then use `opencode_provider_models` to select a model. Set `OPENCODE_DEFAULT_PROVIDER` and `OPENCODE_DEFAULT_MODEL` together or pass the selected IDs in each prompt call.
 
-[Client-specific configuration](docs/configuration.md) includes the listen address, the token, and client examples. To test unreleased changes, [build from source](CONTRIBUTING.md) and run `node` with the absolute path to `dist/index.js`.
+[Client-specific configuration](docs/configuration.md) includes the listen address, the token, and client examples. [Getting started](docs/getting-started.md) covers the GitHub install, a local build, and the container.
 
 ## Choose a Workflow
 
@@ -89,7 +92,7 @@ All settings are optional; an OpenCode server must already be running by default
 | Variable | Purpose |
 |---|---|
 | `MCP_AUTH_TOKEN` | Required bearer token. Clients send `Authorization: Bearer <token>` on every request |
-| `MCP_HOST` | Bind address; defaults to `127.0.0.1` |
+| `MCP_HOST` | Bind address; defaults to `127.0.0.1`. The container image sets `0.0.0.0` |
 | `MCP_PORT` | Bind port; defaults to `3000`. The MCP endpoint is `http://<host>:<port>/mcp` |
 | `MCP_ALLOWED_ORIGINS` | On a loopback bind, extra `Host` and `Origin` names, or `*` for every value. Defaults to localhost |
 | `OPENCODE_BASE_URL` | OpenCode server endpoint; defaults to `http://127.0.0.1:4096` |

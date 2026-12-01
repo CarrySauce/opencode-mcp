@@ -58,8 +58,10 @@ Start OpenCode, then start opencode-mcp in a separate process. The process stays
 ```bash
 export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
 export OPENCODE_BASE_URL="http://127.0.0.1:4096"
-npx -y opencode-mcp
+npx -y "github:CarrySauce/opencode-mcp#cursor/streamable-http-auth-c867"
 ```
+
+That installs this repository and branch. After it is merged, use `#main`. A checkout uses `npm ci`, `npm run build`, and `npm start` (Bun: `bun install`, `bun run build`, `bun dist/index.js`). The container build is in [getting started](getting-started.md#container). The image sets `MCP_HOST=0.0.0.0` so the published port is reachable, and still requires `MCP_AUTH_TOKEN`.
 
 | Setting | Value |
 |---|---|
@@ -78,7 +80,7 @@ export MCP_ALLOWED_ORIGINS="*"
 
 Listed names are accepted with any port, and the same hostname is accepted as `Host`. `*` still requires `Authorization: Bearer <MCP_AUTH_TOKEN>` on every request. Set `MCP_HOST` to an address the client can reach when the bot is on another machine, and keep the token on a trusted network or behind HTTPS. The token is read from the `Authorization` header.
 
-A source build uses the same variables: `npm ci`, `npm run build`, then `node` with the absolute path to `dist/index.js`.
+A source build uses the same variables. `npm start` runs `node dist/index.js`.
 
 ## MCP Client Configurations
 

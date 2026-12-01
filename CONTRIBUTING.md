@@ -11,7 +11,7 @@ npm test
 
 `npm test` builds the CLI and runs the regression suite. Automated tests use local fixtures; they do not require an OpenCode installation, provider credentials, or paid model calls.
 
-For manual use, build with `npm run build`, start an OpenCode server explicitly, then run `node` with the absolute path to `dist/index.js`. Set `MCP_AUTH_TOKEN` and point the client at `http://127.0.0.1:3000/mcp` with `Authorization: Bearer <MCP_AUTH_TOKEN>`. `npm run dev` rebuilds on edits; restart the server to load the updated process.
+For manual use, build with `npm run build`, start an OpenCode server explicitly, then run `npm start`. Set `MCP_AUTH_TOKEN` and point the client at `http://127.0.0.1:3000/mcp` with `Authorization: Bearer <MCP_AUTH_TOKEN>`. `npm run dev` rebuilds on edits; restart the server to load the updated process. `docker build -t opencode-mcp .` builds the container image described in [getting started](docs/getting-started.md#container).
 
 ## Development Workflow
 
