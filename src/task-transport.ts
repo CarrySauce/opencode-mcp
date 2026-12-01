@@ -1,5 +1,5 @@
-/** July 2026 Tasks extension bridge. SDK v2 currently handles core MCP only.
- * Keep extension dispatch at the stdio boundary; all core traffic uses serveStdio.
+/** July 2026 Tasks extension bridge. SDK v2 serves core MCP only.
+ * Keep extension dispatch in front of the SDK; core traffic is forwarded.
  */
 import type { Transport, JSONRPCMessage } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -54,6 +54,18 @@ export class TaskTransport implements Transport {
       void this.receive(message, () => this.onmessage?.(message, extra)).catch(error => this.onerror?.(error));
     };
     await this.inner.start();
+  }
+  /**
+   * Handle one inbound message. Returns false when the message was forwarded
+   * to the core server through `onmessage`.
+   */
+  async accept(message: JSONRPCMessage): Promise<boolean> {
+    let forwarded = false;
+    await this.receive(message, () => {
+      forwarded = true;
+      this.onmessage?.(message);
+    });
+    return !forwarded;
   }
   send: Transport["send"] = (message, options) => this.inner.send(message, options);
   setProtocolVersion = (version: string) => this.inner.setProtocolVersion?.(version);

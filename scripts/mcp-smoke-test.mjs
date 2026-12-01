@@ -1,15 +1,18 @@
 #!/usr/bin/env node
 
 // Live smoke checks. Import runSmoke for deterministic injected-client tests.
-// The legacy client deliberately verifies interoperability with MCP v1 clients.
+// The legacy client deliberately verifies interoperability with MCP v1 clients
+// over streamable HTTP.
 import process from "node:process";
 import { mkdtemp, realpath, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { randomBytes } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 export const FIXTURE_MARKER = "opencode-mcp-smoke-fixture";
 const textOf = (result) => (result?.content ?? [])
@@ -50,6 +53,9 @@ export function smokeEnvironment(options, env = process.env) {
     "OPENCODE_OPENCHAMBER_PASSWORD",
     "OPENCODE_OPENCHAMBER_URL",
     "OPENCODE_OPENCHAMBER_CLIENT_ID",
+    "MCP_AUTH_TOKEN",
+    "MCP_HOST",
+    "MCP_PORT",
   ]) {
     if (env[key] !== undefined) childEnv[key] = env[key];
   }
@@ -173,25 +179,52 @@ export async function runSmoke({ client, directory, inference = false, providerI
   return { results, exitCode: results.some((r) => r.status === "FAIL") ? 1 : 0 };
 }
 
+const inherited = ["PATH", "HOME", "USERPROFILE", "SystemRoot", "ComSpec", "PATHEXT", "TMP", "TEMP", "TMPDIR", "LANG", "LC_ALL"];
+
+function waitForListen(child) {
+  return new Promise((resolve, reject) => {
+    let log = "";
+    const timer = setTimeout(() => reject(new Error("MCP server did not start listening")), 10000);
+    child.stderr.on("data", (chunk) => {
+      log += chunk;
+      const match = log.match(/listening on (http:\/\/\S+)/);
+      if (!match) return;
+      clearTimeout(timer);
+      resolve(match[1]);
+    });
+    child.once("exit", () => { clearTimeout(timer); reject(new Error("MCP server exited before listening")); });
+  });
+}
+
 export async function main(argv = process.argv.slice(2), env = process.env) {
   const options = smokeOptions(argv, env);
   const fixture = await createFixture();
-  const transport = new StdioClientTransport({
-    command: process.execPath,
-    args: [resolve("dist/index.js")],
-    cwd: process.cwd(), stderr: "pipe",
-    env: { ...smokeEnvironment(options, env), OPENCODE_TASK_STORE: join(fixture.directory, ".mcp-jobs") },
+  const token = env.MCP_AUTH_TOKEN || randomBytes(32).toString("hex");
+  const childEnv = {
+    ...smokeEnvironment(options, env),
+    MCP_AUTH_TOKEN: token, MCP_HOST: "127.0.0.1", MCP_PORT: "0",
+    OPENCODE_TASK_STORE: join(fixture.directory, ".mcp-jobs"),
+  };
+  for (const key of inherited) if (env[key] !== undefined) childEnv[key] = env[key];
+  const child = spawn(process.execPath, [resolve("dist/index.js")], {
+    cwd: process.cwd(), env: childEnv, stdio: ["ignore", "ignore", "pipe"],
   });
-  // Drain diagnostics without printing potentially sensitive server messages.
-  transport.stderr?.on("data", () => {});
   const client = new Client({ name: "opencode-mcp-smoke", version: "1.0.0" });
   try {
-    await client.connect(transport);
+    const url = await waitForListen(child);
+    await client.connect(new StreamableHTTPClientTransport(new URL(url), {
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    }));
     const report = await runSmoke({ client, directory: fixture.directory, ...options });
     for (const item of report.results) console.log(`${item.status} ${item.name}${item.detail ? `: ${item.detail}` : ""}`);
     return report.exitCode;
   } finally {
     await client.close().catch(() => {});
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, "exit");
+      child.kill("SIGTERM");
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    }
     await fixture.cleanup();
   }
 }

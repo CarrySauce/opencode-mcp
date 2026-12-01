@@ -11,7 +11,7 @@ npm test
 
 `npm test` builds the CLI and runs the regression suite. Automated tests use local fixtures; they do not require an OpenCode installation, provider credentials, or paid model calls.
 
-For manual use, build with `npm run build`, start an OpenCode server explicitly, and configure your MCP client to run `node` with the absolute path to `dist/index.js`. `npm run dev` rebuilds on edits; restart the MCP connection to load the updated process.
+For manual use, build with `npm run build`, start an OpenCode server explicitly, then run `node` with the absolute path to `dist/index.js`. Set `MCP_AUTH_TOKEN` and point the client at `http://127.0.0.1:3000/mcp` with `Authorization: Bearer <MCP_AUTH_TOKEN>`. `npm run dev` rebuilds on edits; restart the server to load the updated process.
 
 ## Development Workflow
 
@@ -32,7 +32,8 @@ Use descriptive commits such as `fix: preserve async job state after timeout` or
 
 ## Project Structure
 
-- `src/index.ts`: startup and registration.
+- `src/index.ts`: startup, listen address, and authentication.
+- `src/mcp-http.ts`: streamable HTTP endpoint and bearer-token check.
 - `src/mcp-server.ts`: MCP registration adapter and shared output contracts.
 - `src/client.ts`: SDK-backed HTTP/SSE transport.
 - `src/server-manager.ts`: explicit server connection and opt-in child lifecycle.
@@ -40,7 +41,7 @@ Use descriptive commits such as `fix: preserve async job state after timeout` or
 - `src/helpers.ts`: formatting, redaction, shared inputs.
 - `src/tools/`: low-level API tools and combined workflows.
 - `src/resources.ts`, `src/prompts.ts`: resources and prompt templates.
-- `tests/`: unit, HTTP, stdio, and smoke-runner regression tests.
+- `tests/`: unit, HTTP, protocol, and smoke-runner regression tests.
 
 ## Adding or Changing a Tool
 

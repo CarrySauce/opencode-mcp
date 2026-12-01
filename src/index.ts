@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { serveStdio, StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { OpenCodeClient } from "./client.js";
 import { JobService } from "./jobs.js";
-import { TaskTransport } from "./task-transport.js";
 import { createServer } from "./app.js";
 import { ensureServer, registerShutdownHandlers } from "./server-manager.js";
 import { setModelDefaults } from "./helpers.js";
+import { readListenAddress, requiredAuthToken, startMcpHttpServer } from "./mcp-http.js";
 
 async function main() {
+  const authToken = requiredAuthToken();
+  const listen = readListenAddress();
   const baseUrl = process.env.OPENCODE_BASE_URL ?? "http://127.0.0.1:4096";
   const username = process.env.OPENCODE_SERVER_USERNAME;
   const password = process.env.OPENCODE_SERVER_PASSWORD;
@@ -28,10 +29,11 @@ async function main() {
   const jobs = new JobService(client, { storeRoot: process.env.OPENCODE_TASK_STORE, scope });
   try { await ensureServer({ baseUrl, autoServe, username, password, authorization: await client.getAuthorization() }); }
   catch (error) { console.error(`Warning: ${error instanceof Error ? error.message : String(error)}`); }
-  serveStdio(() => createServer(client, jobs, profile), {
-    legacy: "serve", transport: new TaskTransport(new StdioServerTransport(), jobs),
+  const http = await startMcpHttpServer({
+    host: listen.host, port: listen.port, authToken, jobs,
+    factory: () => createServer(client, jobs, profile),
     onerror: error => console.error("MCP transport error:", error.message),
   });
-  console.error(`opencode-mcp v3.1.0 started (profile: ${profile})`);
+  console.error(`opencode-mcp v3.1.0 listening on ${http.url} (profile: ${profile})`);
 }
 main().catch(error => { console.error("Fatal error starting opencode-mcp:", error); process.exitCode = 1; });

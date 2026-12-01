@@ -6,6 +6,9 @@ An OpenCode server must already be running unless automatic startup is explicitl
 
 | Variable | Default | Description |
 |---|---|---|
+| `MCP_AUTH_TOKEN` | unset, required | Shared bearer token. Every HTTP request must send `Authorization: Bearer <token>` |
+| `MCP_HOST` | `127.0.0.1` | Address the streamable HTTP server binds |
+| `MCP_PORT` | `3000` | Port the streamable HTTP server binds. The endpoint is `http://<MCP_HOST>:<MCP_PORT>/mcp` |
 | `OPENCODE_BASE_URL` | `http://127.0.0.1:4096` | OpenCode HTTP endpoint |
 | `OPENCODE_SERVER_USERNAME` | `opencode` | Username when HTTP authentication is enabled |
 | `OPENCODE_SERVER_PASSWORD` | unset | HTTP password; set matching credentials on OpenCode and MCP |
@@ -47,40 +50,53 @@ For project-scoped tools, `directory` must be an absolute path on the OpenCode s
 
 `opencode_project_init` operates on the MCP host filesystem and accepts `path`. It cannot create a directory on a remote OpenCode host. Static resources read the server's default project; [resource templates](resources.md) explicitly select a project or session.
 
-## MCP Client Configurations
+## Running the MCP server
 
-These examples launch the published npm package. When testing a source build, replace the command with `node` and the arguments with the absolute path to your built `dist/index.js`. Modern MCP extensions are negotiated; support for tools does not imply that a client supports tasks or interactive input.
-
-### Claude Code
+Start OpenCode, then start opencode-mcp in a separate process. The process stays up until SIGINT or SIGTERM.
 
 ```bash
-# Current project, private to your account
-claude mcp add opencode -- npx -y opencode-mcp
-
-# Available across projects
-claude mcp add opencode --scope user -- npx -y opencode-mcp
-
-# Custom endpoint
-claude mcp add opencode --env OPENCODE_BASE_URL=http://127.0.0.1:8080 -- npx -y opencode-mcp
+export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
+export OPENCODE_BASE_URL="http://127.0.0.1:4096"
+npx -y opencode-mcp
 ```
 
-See [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp) for scopes and environment expansion.
+| Setting | Value |
+|---|---|
+| Required environment | `MCP_AUTH_TOKEN` |
+| Bind address | `MCP_HOST` (default `127.0.0.1`) and `MCP_PORT` (default `3000`) |
+| MCP endpoint | `http://127.0.0.1:3000/mcp` |
+| Client authentication | `Authorization: Bearer <MCP_AUTH_TOKEN>` on every request |
 
-### Claude Desktop, Cursor, and Windsurf
+The default bind is loopback, and loopback requests are also checked for a local `Host` and `Origin`. A client that is not a browser, including a Grok bot, omits `Origin` and is accepted when the bearer token matches. Set `MCP_HOST` to an address the client can reach when the bot is on another machine, and keep the token on a trusted network or behind HTTPS. The token is not read from the URL.
 
-Use the following server entry in the client's MCP configuration:
+A source build uses the same variables: `npm ci`, `npm run build`, then `node` with the absolute path to `dist/index.js`.
+
+## MCP Client Configurations
+
+Start the server first, then point the client at its endpoint. Modern MCP extensions are negotiated; support for tools does not imply that a client supports tasks or interactive input. Keep `MCP_AUTH_TOKEN` in the client secret store. Do not commit it.
+
+### Grok bot and other remote clients
+
+Use the streamable HTTP endpoint and the bearer token:
 
 ```json
 {
   "mcpServers": {
     "opencode": {
-      "command": "npx",
-      "args": ["-y", "opencode-mcp"],
-      "env": { "OPENCODE_TOOL_PROFILE": "essential" }
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {
+        "Authorization": "Bearer <MCP_AUTH_TOKEN>"
+      }
     }
   }
 }
 ```
+
+The bot sends that header on every request. Substitute the same value the server read from `MCP_AUTH_TOKEN`.
+
+### Claude Desktop, Cursor, and Windsurf
+
+Use the same URL entry in the client's MCP configuration. Set `OPENCODE_TOOL_PROFILE` on the server process when you want the smaller tool set.
 
 - **Claude Desktop:** open the app's developer settings to edit its MCP configuration.
 - **Cursor:** use the MCP settings UI or the project's `.cursor/mcp.json`; see [Cursor MCP documentation](https://cursor.com/docs/mcp).
@@ -94,9 +110,11 @@ Use `.vscode/mcp.json` in the workspace, or run **MCP: Open User Configuration**
 {
   "servers": {
     "opencode": {
-      "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "opencode-mcp"]
+      "type": "http",
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {
+        "Authorization": "Bearer <MCP_AUTH_TOKEN>"
+      }
     }
   }
 }
@@ -104,47 +122,14 @@ Use `.vscode/mcp.json` in the workspace, or run **MCP: Open User Configuration**
 
 See [VS Code MCP setup](https://code.visualstudio.com/docs/agent-customization/mcp-servers). Client-specific secret inputs can be used instead of committing credentials in JSON.
 
-### Continue
+### Continue, Zed, Amazon Q, and Cline
 
-Create `.continue/mcpServers/opencode.yaml` in your workspace:
+Add a streamable HTTP MCP server whose URL is `http://127.0.0.1:3000/mcp` and whose request headers include `Authorization: Bearer <MCP_AUTH_TOKEN>`.
 
-```yaml
-name: OpenCode
-version: 1.0.0
-schema: v1
-mcpServers:
-  - name: opencode
-    command: npx
-    args: ["-y", "opencode-mcp"]
-```
-
-Use Agent mode. See [Continue MCP configuration](https://docs.continue.dev/reference) and [workspace configuration](https://docs.continue.dev/guides/configuring-models-rules-tools).
-
-### Zed
-
-Use **Settings → AI → MCP Servers → Add Local Server**, or edit the settings file:
-
-```json
-{
-  "context_servers": {
-    "opencode": {
-      "command": "npx",
-      "args": ["-y", "opencode-mcp"],
-      "env": {}
-    }
-  }
-}
-```
-
-See [Zed MCP configuration](https://zed.dev/docs/ai/mcp). The command is a string; the earlier nested `command.path` example is obsolete.
-
-### Amazon Q Developer
-
-Open the tools/MCP panel, add a **STDIO** server named `opencode`, set command `npx`, and arguments `-y opencode-mcp`. Choose local or global scope. The current IDE UI stores these settings in `.amazonq/default.json` or `~/.aws/amazonq/default.json`; see [Amazon Q configuration](https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/mcp-ide.html).
-
-### Cline
-
-Use Cline's MCP server settings to add a stdio server with command `npx` and arguments `-y opencode-mcp`.
+- **Continue:** see [Continue MCP configuration](https://docs.continue.dev/reference).
+- **Zed:** see [Zed MCP configuration](https://zed.dev/docs/ai/mcp).
+- **Amazon Q Developer:** see [Amazon Q configuration](https://docs.aws.amazon.com/amazonq/latest/qdeveloper-ug/mcp-ide.html).
+- **Cline:** use Cline's MCP server settings and choose its HTTP server type.
 
 ## Required Input and Permissions
 
@@ -170,6 +155,6 @@ opencode serve --hostname 127.0.0.1 --port 4096
 
 Or share the TUI's server by starting it with `opencode --port 4096`. For custom flags, start OpenCode manually. `OPENCODE_SERVE_ARGS` is unsupported by the SDK launcher.
 
-To opt in to a separate local child server, add `"OPENCODE_AUTO_SERVE": "true"` under your MCP server's `env`. Automatic startup accepts loopback HTTP endpoints only and shuts down only the child it launched. An existing external server remains running when the MCP client disconnects.
+To opt in to a separate local child server, set `OPENCODE_AUTO_SERVE=true` in the opencode-mcp process environment. Automatic startup accepts loopback HTTP endpoints only and shuts down only the child it launched, when the opencode-mcp process exits. An existing external server remains running.
 
 When other TUI instances are running, prefer a shared explicitly configured server. [Issue #18](https://github.com/AlaeddineMessadi/opencode-mcp/issues/18) reports hangs when a second server shares OpenCode storage; the underlying cause has not been confirmed. MCP does not scan processes to select a TUI.

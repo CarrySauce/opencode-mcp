@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { type ChildProcess } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { Client as LegacyClient } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport as LegacyTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { spawnMcp, stopMcp } from "./spawn-mcp.js";
 
-const executable = fileURLToPath(new URL("../dist/index.js", import.meta.url));
+const TOKEN = "fixture-mcp-token";
 const metadata = {
   "io.modelcontextprotocol/protocolVersion": "2026-07-28",
   "io.modelcontextprotocol/clientCapabilities": {
@@ -23,11 +22,11 @@ let env: Record<string, string>;
 let sessions: Map<string, Session>;
 let aborts: number;
 let replies: number;
-const children: ChildProcessWithoutNullStreams[] = [];
+const children: ChildProcess[] = [];
 const clients: LegacyClient[] = [];
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "opencode-modern-stdio-"));
+  root = await mkdtemp(join(tmpdir(), "opencode-http-protocol-"));
   sessions = new Map(); aborts = 0; replies = 0;
   http = createServer(async (req, res) => {
     let text = "";
@@ -77,59 +76,58 @@ beforeEach(async () => {
   env = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
   Object.assign(env, { OPENCODE_BASE_URL: base, OPENCODE_AUTO_SERVE: "false", OPENCODE_TASK_STORE: root,
     OPENCODE_SERVER_USERNAME: "", OPENCODE_SERVER_PASSWORD: "", OPENCODE_TOOL_PROFILE: "full",
-    OPENCODE_DEFAULT_PROVIDER: "fixture", OPENCODE_DEFAULT_MODEL: "fixture" });
+    OPENCODE_DEFAULT_PROVIDER: "fixture", OPENCODE_DEFAULT_MODEL: "fixture",
+    MCP_AUTH_TOKEN: TOKEN, MCP_HOST: "127.0.0.1", MCP_PORT: "0" });
 });
 
 afterEach(async () => {
   for (const client of clients.splice(0)) await client.close();
-  for (const child of children.splice(0)) {
-    if (child.exitCode === null && child.signalCode === null) {
-      const exited = once(child, "exit"); child.stdin.end(); await exited;
-    }
-  }
+  for (const child of children.splice(0)) await stopMcp(child);
   http.closeAllConnections();
   await new Promise<void>((resolve) => http.close(() => resolve()));
   await rm(root, { recursive: true, force: true });
 });
 
-function rawConnection() {
-  const child = spawn(process.execPath, [executable], { env, stdio: ["pipe", "pipe", "pipe"] });
-  children.push(child);
-  let buffer = ""; let nextId = 0; let stderr = "";
-  const pending = new Map<number, { resolve: (result: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
-  child.stderr.on("data", (chunk) => { stderr += chunk; });
-  child.stdout.on("data", (chunk) => {
-    buffer += chunk;
-    let newline: number;
-    while ((newline = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, newline); buffer = buffer.slice(newline + 1);
-      if (!line.trim()) continue;
-      const message = JSON.parse(line);
-      const handler = pending.get(message.id);
-      if (handler) { clearTimeout(handler.timer); pending.delete(message.id); handler.resolve(message); }
-    }
-  });
-  child.on("exit", () => {
-    for (const handler of pending.values()) { clearTimeout(handler.timer); handler.reject(new Error(`Child exited: ${stderr.slice(-2000)}`)); }
-    pending.clear();
-  });
+function parseBody(contentType: string | null, text: string): any {
+  if (contentType?.includes("text/event-stream")) {
+    const data = [...text.matchAll(/^data: ?(.*)$/gm)].map((match) => match[1]).filter((line) => line.length > 0);
+    const messages = data.map((line) => JSON.parse(line));
+    return messages.find((message) => message.id !== undefined) ?? messages.at(-1);
+  }
+  return JSON.parse(text);
+}
+
+async function open() {
+  const started = await spawnMcp(env);
+  children.push(started.child);
   return {
     async request(method: string, params: Record<string, unknown> = {}, meta: Record<string, unknown> = metadata) {
-      const id = ++nextId;
-      const response = new Promise<any>((resolve, reject) => {
-        const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Timed out waiting for ${method}: ${stderr.slice(-2000)}`)); }, 5000);
-        pending.set(id, { resolve, reject, timer });
+      const headers: Record<string, string> = {
+        authorization: `Bearer ${TOKEN}`, "content-type": "application/json", accept: "application/json, text/event-stream",
+      };
+      const version = meta["io.modelcontextprotocol/protocolVersion"];
+      if (typeof version === "string") {
+        headers["mcp-protocol-version"] = version;
+        headers["mcp-method"] = method;
+        const name = params.name ?? params.taskId;
+        if (typeof name === "string") headers["mcp-name"] = name;
+      }
+      const response = await fetch(started.url, {
+        method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: meta } }),
       });
-      child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params: { ...params, _meta: meta } }) + "\n");
-      return response;
+      const text = await response.text();
+      const message = parseBody(response.headers.get("content-type"), text);
+      if (message?.error) return message;
+      if (!response.ok) throw new Error(`HTTP ${response.status}: ${text.slice(0, 400)}`);
+      return message;
     },
-    async close() { if (child.exitCode === null) { const exited = once(child, "exit"); child.stdin.end(); await exited; } },
+    async close() { await stopMcp(started.child); },
   };
 }
 
-describe("July 2026 stdio interoperability", () => {
+describe("July 2026 streamable HTTP interoperability", () => {
   it("serves stateless discovery and a durable task result with a reconnect", async () => {
-    const first = rawConnection();
+    const first = await open();
     const list = await first.request("tools/list");
     expect(list.error).toBeUndefined();
     const run = list.result.tools.find((tool: any) => tool.name === "opencode_run");
@@ -140,7 +138,7 @@ describe("July 2026 stdio interoperability", () => {
     expect(started.error).toBeUndefined();
     expect(started.result).toMatchObject({ resultType: "task", status: "working", taskId: expect.any(String) });
     await first.close();
-    const second = rawConnection();
+    const second = await open();
     const get = await second.request("tasks/get", { taskId: started.result.taskId });
     expect(get.error).toBeUndefined();
     expect(get.result).toMatchObject({ resultType: "complete", status: "completed", result: { resultType: "complete", structuredContent: { result: { fixture: true } } } });
@@ -148,7 +146,7 @@ describe("July 2026 stdio interoperability", () => {
   });
 
   it("reports input_required, accepts explicit permission input, and completes", async () => {
-    const connection = rawConnection();
+    const connection = await open();
     const started = await connection.request("tools/call", { name: "opencode_run", arguments: { prompt: "ask permission" } });
     expect(started.error).toBeUndefined();
     const taskId = started.result.taskId;
@@ -167,7 +165,7 @@ describe("July 2026 stdio interoperability", () => {
   });
 
   it("round-trips explicit input forms through the SDK core tool handler", async () => {
-    const connection = rawConnection();
+    const connection = await open();
     const started = await connection.request("tools/call", { name: "opencode_fire", arguments: { prompt: "ask permission" } });
     expect(started.error).toBeUndefined();
     const jobId = started.result.structuredContent.jobId;
@@ -184,8 +182,8 @@ describe("July 2026 stdio interoperability", () => {
   });
 
   it("deduplicates the same permission response across two bridge processes", async () => {
-    const first = rawConnection();
-    const second = rawConnection();
+    const first = await open();
+    const second = await open();
     const started = await first.request("tools/call", { name: "opencode_run", arguments: { prompt: "ask permission" } });
     const taskId = started.result.taskId;
     const get = await first.request("tasks/get", { taskId });
@@ -197,7 +195,7 @@ describe("July 2026 stdio interoperability", () => {
   });
 
   it("cancels remote work only through an explicit Tasks cancel", async () => {
-    const connection = rawConnection();
+    const connection = await open();
     const started = await connection.request("tools/call", { name: "opencode_run", arguments: { prompt: "hold" } });
     expect(started.error).toBeUndefined();
     const taskId = started.result.taskId;
@@ -209,7 +207,7 @@ describe("July 2026 stdio interoperability", () => {
   });
 
   it("requires explicit Tasks capability and rejects invalid task arguments", async () => {
-    const connection = rawConnection();
+    const connection = await open();
     const noTasks = { ...metadata, "io.modelcontextprotocol/clientCapabilities": {} };
     const unsupported = await connection.request("tasks/get", { taskId: "fixture" }, noTasks);
     expect(unsupported.error?.code).toBe(-32021);
@@ -218,15 +216,50 @@ describe("July 2026 stdio interoperability", () => {
     expect(sessions.size).toBe(0);
   });
 
-  it("retains legacy SDK v1 handshake, discovery, fire and structured get", async () => {
+  it("does not run a task when the streamable HTTP name header is missing", async () => {
+    const started = await spawnMcp(env);
+    children.push(started.child);
+    const response = await fetch(started.url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${TOKEN}`, "content-type": "application/json", accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+        name: "opencode_run", arguments: { prompt: "complete fixture" }, _meta: metadata,
+      } }),
+    });
+    expect(response.status).toBe(400);
+    expect(sessions.size).toBe(0);
+  });
+
+  it("rejects a task call that omits the bearer token before any OpenCode session exists", async () => {
+    const started = await spawnMcp(env);
+    children.push(started.child);
+    const response = await fetch(started.url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "opencode_run" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+        name: "opencode_run", arguments: { prompt: "complete fixture" }, _meta: metadata,
+      } }),
+    });
+    expect(response.status).toBe(401);
+    expect(sessions.size).toBe(0);
+  });
+
+  it("retains legacy SDK client handshake, discovery, fire and structured get", async () => {
+    const started = await spawnMcp(env);
+    children.push(started.child);
     const legacy = new LegacyClient({ name: "fixture-v1", version: "1.0.0" });
     clients.push(legacy);
-    await legacy.connect(new LegacyTransport({ command: process.execPath, args: [executable], env, stderr: "pipe" }));
+    await legacy.connect(new StreamableHTTPClientTransport(new URL(started.url), {
+      requestInit: { headers: { Authorization: `Bearer ${TOKEN}` } },
+    }));
     const catalog = await legacy.listTools();
     expect(catalog.tools.some((tool) => tool.name === "opencode_fire")).toBe(true);
-    const started = await legacy.callTool({ name: "opencode_fire", arguments: { prompt: "complete fixture" } });
-    expect(started.isError).not.toBe(true);
-    const jobId = (started.structuredContent as any).jobId;
+    const fired = await legacy.callTool({ name: "opencode_fire", arguments: { prompt: "complete fixture" } });
+    expect(fired.isError).not.toBe(true);
+    const jobId = (fired.structuredContent as any).jobId;
     expect(jobId).toMatch(/^job_/);
     const finished = await legacy.callTool({ name: "opencode_job_get", arguments: { jobId } });
     expect(finished.isError).not.toBe(true);

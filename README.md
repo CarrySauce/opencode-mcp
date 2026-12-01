@@ -20,28 +20,31 @@ opencode serve --hostname 127.0.0.1 --port 4096
 
 If you use the TUI, start it with `opencode --port 4096` and share that server. Set `OPENCODE_BASE_URL` for another endpoint.
 
-For Claude Code:
+Start opencode-mcp as a streamable HTTP server. `MCP_AUTH_TOKEN` is required. The server listens on `127.0.0.1:3000` and serves MCP at `/mcp`.
 
 ```bash
-claude mcp add opencode -- npx -y opencode-mcp
+export MCP_AUTH_TOKEN="$(openssl rand -hex 32)"
+npx -y opencode-mcp
 ```
 
-For clients using an `mcpServers` configuration:
+Point a client at `http://127.0.0.1:3000/mcp` and send `Authorization: Bearer <MCP_AUTH_TOKEN>` on every request:
 
 ```json
 {
   "mcpServers": {
     "opencode": {
-      "command": "npx",
-      "args": ["-y", "opencode-mcp"]
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {
+        "Authorization": "Bearer <MCP_AUTH_TOKEN>"
+      }
     }
   }
 }
 ```
 
-Restart the client and call `opencode_setup`. Choose a provider from its configured providers, then use `opencode_provider_models` to select a model. Set `OPENCODE_DEFAULT_PROVIDER` and `OPENCODE_DEFAULT_MODEL` together or pass the selected IDs in each prompt call.
+A Grok bot uses the same URL and bearer header. Restart the client and call `opencode_setup`. Choose a provider from its configured providers, then use `opencode_provider_models` to select a model. Set `OPENCODE_DEFAULT_PROVIDER` and `OPENCODE_DEFAULT_MODEL` together or pass the selected IDs in each prompt call.
 
-[Client-specific configuration](docs/configuration.md) includes VS Code, Windsurf, Continue, Zed, and Amazon Q. To test unreleased changes, [build from source](CONTRIBUTING.md) and configure your client to run `node` with the absolute path to `dist/index.js`.
+[Client-specific configuration](docs/configuration.md) includes the listen address, the token, and client examples. To test unreleased changes, [build from source](CONTRIBUTING.md) and run `node` with the absolute path to `dist/index.js`.
 
 ## Choose a Workflow
 
@@ -85,7 +88,10 @@ All settings are optional; an OpenCode server must already be running by default
 
 | Variable | Purpose |
 |---|---|
-| `OPENCODE_BASE_URL` | Server endpoint; defaults to `http://127.0.0.1:4096` |
+| `MCP_AUTH_TOKEN` | Required bearer token. Clients send `Authorization: Bearer <token>` on every request |
+| `MCP_HOST` | Bind address; defaults to `127.0.0.1` |
+| `MCP_PORT` | Bind port; defaults to `3000`. The MCP endpoint is `http://<host>:<port>/mcp` |
+| `OPENCODE_BASE_URL` | OpenCode server endpoint; defaults to `http://127.0.0.1:4096` |
 | `OPENCODE_SERVER_USERNAME`, `OPENCODE_SERVER_PASSWORD` | Optional server HTTP authentication |
 | `OPENCODE_SERVER_TOKEN` | Optional bearer token, e.g. an OpenChamber client token |
 | `OPENCODE_OPENCHAMBER_PASSWORD`, `OPENCODE_OPENCHAMBER_URL` | Sign in to an [OpenChamber](https://github.com/openchamber/openchamber)-fronted server |

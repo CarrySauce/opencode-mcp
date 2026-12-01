@@ -3,18 +3,18 @@
 ## Overview
 
 ```text
-MCP client ── stdio ── opencode-mcp ── HTTP / SSE ── OpenCode server
-                            │
-                            └── local job metadata and result storage
+MCP client ── streamable HTTP ── opencode-mcp ── HTTP / SSE ── OpenCode server
+                                      │
+                                      └── local job metadata and result storage
 ```
 
-opencode-mcp is a stdio bridge. OpenCode owns coding sessions and model execution. The MCP process owns tool registration, response formatting, job observation, and its local job records. A remote OpenCode server can be used through HTTP; the MCP-facing transport remains stdio.
+opencode-mcp is a streamable HTTP server. OpenCode owns coding sessions and model execution. The MCP process owns tool registration, response formatting, job observation, and its local job records. A remote OpenCode server can be used through HTTP. Clients connect to the MCP endpoint with a bearer token.
 
 ## Main Components
 
 | Area | Responsibility |
 |---|---|
-| Entry point and MCP adapter | Register the catalog, select a profile, negotiate protocol support, manage stdio |
+| Entry point and MCP adapter | Register the catalog, select a profile, negotiate protocol support, serve streamable HTTP |
 | `client.ts` | SDK-backed HTTP requests, error handling, bounded retries, SSE, directory routing |
 | `server-manager.ts` | Health probe, optional local child startup, owned-child shutdown |
 | `async.ts` | Shared request deadlines, cancellation, and abortable waits |
@@ -33,13 +33,13 @@ The async workflow distinguishes submission from completion. A job can be `accep
 
 Local job handles and results persist across MCP restarts, with a default 24-hour retention period measured from creation. Expiring a handle does not cancel the remote session. This supports rediscovery and resumed observation of existing OpenCode work, not checkpointing or restarting model execution. An ambiguous submission is not automatically resubmitted, because that could run a task twice. Backend failures remain errors rather than becoming successful completion.
 
-Background execution survives an MCP disconnect only while the OpenCode server remains running. An externally managed OpenCode server is left running. A child launched by `OPENCODE_AUTO_SERVE=true` is closed with the MCP process, so do not rely on that child for work that must continue after disconnect.
+A client disconnect does not stop the HTTP server. Background execution continues while OpenCode remains running. An externally managed OpenCode server is left running. A child launched by `OPENCODE_AUTO_SERVE=true` is closed when the opencode-mcp process exits.
 
 ### Native MCP Tasks
 
-On protocol revision `2026-07-28`, clients advertising `io.modelcontextprotocol/tasks` in their per-request capabilities receive a native task handle from `opencode_run`. `tasks/get` retrieves status and the eventual result; `tasks/update` supplies explicit input responses; `tasks/cancel` requests cancellation. This follows the [July 2026 Tasks extension schema](https://github.com/modelcontextprotocol/ext-tasks/blob/main/schema/2026-07-28/schema.ts), rather than the earlier experimental task API. A small stdio adapter handles these extension operations; standard and legacy protocol messages use the MCP SDK v2 transport. Ordinary `fire`/`check`/`wait` calls remain available to clients without Tasks support.
+On protocol revision `2026-07-28`, clients advertising `io.modelcontextprotocol/tasks` in their per-request capabilities receive a native task handle from `opencode_run`. `tasks/get` retrieves status and the eventual result; `tasks/update` supplies explicit input responses; `tasks/cancel` requests cancellation. This follows the [July 2026 Tasks extension schema](https://github.com/modelcontextprotocol/ext-tasks/blob/main/schema/2026-07-28/schema.ts), rather than the earlier experimental task API. A small adapter handles these extension operations in front of the streamable HTTP entry; standard and legacy protocol messages use the MCP SDK v2 transport. Ordinary `fire`/`check`/`wait` calls remain available to clients without Tasks support.
 
-No task status notifications are advertised. Clients poll explicitly. There is no remote HTTP MCP transport or guarantee that a notification wakes an idle model.
+No task status notifications are advertised. Clients poll explicitly. There is no guarantee that a notification wakes an idle model.
 
 ### Interactive Input
 
@@ -69,7 +69,7 @@ Static resources use the default project. Project/session resource templates enc
 
 ## Verification
 
-Unit tests cover formatting, validation, job state, and tool behavior. Local HTTP fixtures exercise the SDK transport; stdio process tests cover protocol behavior and lifecycle. The live smoke runner creates a disposable Git project and mutates only its owned session, with inference disabled by default. See [releasing](releasing.md) for exact live-check scope and artifact verification.
+Unit tests cover formatting, validation, job state, and tool behavior. Local HTTP fixtures exercise the OpenCode client and the streamable HTTP endpoint, including the bearer token check. The live smoke runner creates a disposable Git project and mutates only its owned session, with inference disabled by default. See [releasing](releasing.md) for exact live-check scope and artifact verification.
 
 ### Shared-session cancellation
 
